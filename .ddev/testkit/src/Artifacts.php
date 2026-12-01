@@ -36,7 +36,7 @@ final readonly class Artifacts
      */
     public function keep(string $key, SlotApplication $application, array $facts, int $exitCode, int $startedAt): string
     {
-        $name = date('Ymd-His', $startedAt);
+        $name = sprintf('%s-php%s-%s', date('Ymd-His', $startedAt), $facts['php'] ?? '', $facts['database'] ?? '');
         $run = $this->directory . '/' . $key . '/' . $name;
         mkdir($run, 0755, true);
 

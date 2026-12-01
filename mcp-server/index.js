@@ -74,7 +74,7 @@ const TOOLS = [
             type: 'object',
             properties: {
                 path: location,
-                run: {type: 'string', description: 'The name of a run from the list, such as 20261201-090212. Leave out to list the runs.'},
+                run: {type: 'string', description: 'The name of a run from the list, such as 20261201-090212-php8.4-mysql. Leave out to list the runs.'},
             },
             required: ['path'],
         },

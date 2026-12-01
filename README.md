@@ -100,7 +100,7 @@ like the artifacts of a CI run:
 ```bash
 testkit test --artifacts tests/Feature/Checkout
 testkit artifacts
-testkit artifacts 20261201-100847
+testkit artifacts 20261201-100847-php8.4-mysql
 ```
 
 `testkit artifacts` lists the kept runs of a checkout, newest first. Name a run to see its result,
