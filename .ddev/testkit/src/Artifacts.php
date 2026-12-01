@@ -14,10 +14,11 @@ use SplFileInfo;
 final readonly class Artifacts
 {
     public const string VARIABLE = 'TESTKIT_ARTIFACTS';
+    public const string PREVIOUS_VARIABLE = 'TESTKIT_PREVIOUS_ARTIFACTS';
 
     public function __construct(
-        private string $directory,
-        private int $kept,
+        private ArtifactStore $store,
+        private int $keptPerCommand,
     ) {
     }
 
@@ -31,14 +32,22 @@ final readonly class Artifacts
         return $directory;
     }
 
+    public function providePreviousRuns(string $checkout): string
+    {
+        return $this->store->provideRuns($checkout);
+    }
+
     /**
-     * @param array<string, mixed> $facts
+     * @param array<string, mixed> $facts what the run was, its php version, database, Pest arguments and commits
+     *
+     * @return string the name of the kept run
      */
-    public function keep(string $key, SlotApplication $application, array $facts, int $exitCode, int $startedAt): string
+    public function keep(string $checkout, SlotApplication $application, array $facts, int $exitCode, int $startedAt): string
     {
         $name = sprintf('%s-php%s-%s', date('Ymd-His', $startedAt), $facts['php'] ?? '', $facts['database'] ?? '');
-        $run = $this->directory . '/' . $key . '/' . $name;
-        mkdir($run, 0755, true);
+        $run = $application->applicationDirectory() . '/var/kept-run';
+        ProcessRunner::mustRun('Collecting the artifacts', ['rm', '-rf', $run], '/');
+        mkdir($run . '/files', 0755, true);
 
         $junit = $application->applicationDirectory() . '/var/report/pest.junit.xml';
 
@@ -46,53 +55,51 @@ final readonly class Artifacts
             copy($junit, $run . '/pest.junit.xml');
         }
 
-        ProcessRunner::mustRun(
-            'Keeping the artifacts',
-            ['rsync', '-a', $application->applicationDirectory() . '/var/artifacts/', $run . '/files/'],
-            '/',
-        );
-
+        ProcessRunner::mustRun('Collecting the files of the tests', ['rsync', '-a', $application->applicationDirectory() . '/var/artifacts/', $run . '/files/'], '/');
         file_put_contents($run . '/run.json', json_encode([
             'startedAt' => date(DATE_ATOM, $startedAt),
             'finishedAt' => date(DATE_ATOM),
             'exitCode' => $exitCode,
+            'command' => self::nameCommand($facts),
             ...$facts,
         ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n");
 
-        $this->removeOldRuns($key);
+        $this->store->keep($checkout, $name, $run);
+        $this->removeOldRuns($checkout);
 
-        return $key . '/' . $name;
+        return $name;
     }
 
-    public function listRuns(string $key): string
+    public function listRuns(string $checkout): string
     {
-        $lines = [];
-
-        foreach (array_reverse($this->findRuns($key)) as $run) {
-            $lines[] = sprintf('%s  %s', basename($run), $this->summarise($run));
-        }
+        $runs = $this->store->provideRuns($checkout);
+        $lines = array_map(
+            fn (string $run): string => sprintf('%s  %s', $run, $this->summarise($runs . '/' . $run)),
+            array_reverse($this->store->listRuns($checkout)),
+        );
 
         return $lines === [] ? 'No artifacts are kept for this checkout.' : implode("\n", $lines);
     }
 
-    public function showRun(string $key, string $name): string
+    public function showRun(string $checkout, string $name): string
     {
-        $run = $this->directory . '/' . $key . '/' . basename($name);
+        $run = $this->store->provideRuns($checkout) . '/' . basename($name);
 
         if (!is_file($run . '/run.json')) {
             throw new RuntimeException(sprintf('There is no run %s. testkit artifacts lists the runs.', $name));
         }
 
-        $lines = [sprintf('%s  %s', basename($run), $this->summarise($run)), '', trim((string) file_get_contents($run . '/run.json'))];
         $failures = $this->listFailures($run);
 
-        if ($failures !== []) {
-            $lines = [...$lines, '', 'Failed:', ...array_map(static fn (string $test): string => '  ' . $test, $failures)];
-        }
-
-        $files = $this->listFiles($run);
-
-        return implode("\n", [...$lines, '', 'Files:', ...array_map(static fn (string $file): string => '  ' . $file, $files)]);
+        return implode("\n", [
+            sprintf('%s  %s', basename($run), $this->summarise($run)),
+            '',
+            trim((string) file_get_contents($run . '/run.json')),
+            ...($failures === [] ? [] : ['', 'Failed:', ...array_map(static fn (string $test): string => '  ' . $test, $failures)]),
+            '',
+            'Files:',
+            ...array_map(static fn (string $file): string => '  ' . $file, $this->listFiles($run)),
+        ]);
     }
 
     /**
@@ -100,29 +107,38 @@ final readonly class Artifacts
      */
     public function measure(): array
     {
-        $bytes = array_sum(array_map(static fn (SplFileInfo $file): int => $file->getSize(), self::findFiles($this->directory)));
-
-        return ['runs' => count(glob($this->directory . '/*/*/run.json') ?: []), 'bytes' => $bytes];
+        return $this->store->measure();
     }
 
     /**
-     * @return list<string>
+     * Runs of the same command, the same Pest arguments on the same php version and database, replace each other. A
+     * run of another command never pushes one out.
      */
-    private function findRuns(string $key): array
+    private function removeOldRuns(string $checkout): void
     {
-        $runs = array_map('dirname', glob($this->directory . '/' . $key . '/*/run.json') ?: []);
-        sort($runs);
+        $runs = $this->store->provideRuns($checkout);
+        $byCommand = [];
 
-        return $runs;
+        foreach ($this->store->listRuns($checkout) as $run) {
+            $facts = json_decode((string) file_get_contents($runs . '/' . $run . '/run.json'), true);
+            $byCommand[(string) ($facts['command'] ?? $run)][] = $run;
+        }
+
+        foreach ($byCommand as $kept) {
+            foreach (array_slice($kept, 0, max(0, count($kept) - $this->keptPerCommand)) as $run) {
+                $this->store->remove($checkout, $run);
+            }
+        }
     }
 
-    private function removeOldRuns(string $key): void
+    /**
+     * @param array<string, mixed> $facts
+     */
+    private static function nameCommand(array $facts): string
     {
-        $runs = $this->findRuns($key);
+        $arguments = array_values(array_diff((array) ($facts['pestArguments'] ?? []), ['--colors=never']));
 
-        foreach (array_slice($runs, 0, max(0, count($runs) - $this->kept)) as $run) {
-            ProcessRunner::mustRun('Removing the artifacts of ' . basename($run), ['rm', '-rf', $run], '/');
-        }
+        return trim(sprintf('php%s %s %s', $facts['php'] ?? '', $facts['database'] ?? '', implode(' ', $arguments)));
     }
 
     private function summarise(string $run): string
@@ -143,19 +159,9 @@ final readonly class Artifacts
      */
     private function listFailures(string $run): array
     {
-        $suite = $this->readJunit($run);
+        $cases = $this->readJunit($run)?->xpath('//testcase[failure or error]') ?: [];
 
-        if ($suite === null) {
-            return [];
-        }
-
-        $failures = [];
-
-        foreach ($suite->xpath('//testcase[failure or error]') ?: [] as $case) {
-            $failures[] = (string) $case['name'];
-        }
-
-        return $failures;
+        return array_values(array_map(static fn (SimpleXMLElement $case): string => (string) $case['name'], $cases));
     }
 
     private function readJunit(string $run): ?SimpleXMLElement
@@ -175,26 +181,13 @@ final readonly class Artifacts
      */
     private function listFiles(string $run): array
     {
-        $files = array_map(
+        $files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($run, FilesystemIterator::SKIP_DOTS));
+        $described = array_map(
             static fn (SplFileInfo $file): string => sprintf('%s  %d bytes', substr($file->getPathname(), strlen($run) + 1), $file->getSize()),
-            self::findFiles($run),
+            array_filter(iterator_to_array($files, false), static fn (SplFileInfo $file): bool => $file->isFile()),
         );
-        sort($files);
+        sort($described);
 
-        return $files;
-    }
-
-    /**
-     * @return list<SplFileInfo>
-     */
-    private static function findFiles(string $directory): array
-    {
-        if (!is_dir($directory)) {
-            return [];
-        }
-
-        $files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($directory, FilesystemIterator::SKIP_DOTS));
-
-        return array_values(array_filter(iterator_to_array($files, false), static fn (SplFileInfo $file): bool => $file->isFile()));
+        return $described;
     }
 }
