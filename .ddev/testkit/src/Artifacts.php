@@ -26,7 +26,7 @@ final readonly class Artifacts
         @unlink($application->applicationDirectory() . '/var/report/pest.junit.xml');
         $directory = $application->applicationDirectory() . '/var/artifacts';
         ProcessRunner::mustRun('Emptying the artifacts of the last run', ['rm', '-rf', $directory], '/');
-        mkdir($directory, 0777, true);
+        mkdir($directory, 0755, true);
 
         return $directory;
     }
@@ -38,7 +38,7 @@ final readonly class Artifacts
     {
         $name = date('Ymd-His', $startedAt);
         $run = $this->directory . '/' . $key . '/' . $name;
-        mkdir($run, 0777, true);
+        mkdir($run, 0755, true);
 
         $junit = $application->applicationDirectory() . '/var/report/pest.junit.xml';
 
