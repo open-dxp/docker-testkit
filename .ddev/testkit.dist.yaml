@@ -34,3 +34,7 @@ memory: 4g
 
 # The cores the web container may use. All slots share them. PHPStan starts one worker per core.
 cpus: 4
+
+# What a test run with --artifacts leaves behind is kept in data/artifacts. Only the newest runs of each checkout stay.
+artifacts:
+    kept: 50

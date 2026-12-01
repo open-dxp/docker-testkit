@@ -27,6 +27,7 @@ final readonly class Configuration
         public string $memory,
         public float $cpus,
         public array $environment,
+        public int $artifactsKept,
     ) {
     }
 
@@ -50,6 +51,7 @@ final readonly class Configuration
             (string) $merged['memory'],
             (float) $merged['cpus'],
             array_map('strval', array_filter($merged['environment'] ?? [], static fn (mixed $value): bool => $value !== null)),
+            (int) ($merged['artifacts']['kept'] ?? 50),
         );
 
         $configuration->assertPhpVersion($configuration->defaultPhpVersion);
@@ -57,6 +59,10 @@ final readonly class Configuration
 
         if ($configuration->slots < 1) {
             throw new RuntimeException('slots has to be at least 1.');
+        }
+
+        if ($configuration->artifactsKept < 1) {
+            throw new RuntimeException('artifacts.kept has to be at least 1.');
         }
 
         return $configuration;

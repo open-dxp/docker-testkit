@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+
+## Description: testkit artifacts, the runs kept for a checkout
+## Usage: artifacts [path] [run]
+
+exec "$DDEV_APPROOT/testkit" artifacts "$@"
