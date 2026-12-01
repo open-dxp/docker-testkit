@@ -36,6 +36,9 @@ question: one file, one filter.
 Every test runs in a transaction that is rolled back. Every run starts from a freshly installed
 database, so a write outside the transaction lasts only until the run ends.
 
+run_tests with artifacts keeps the test result and the files the tests write to $TESTKIT_ARTIFACTS, and the
+artifacts tool shows them later. Without it, a run keeps nothing.
+
 serve_slot serves the test slot over https with the test stories loaded. run_e2e runs a frontend's
 Playwright suite against it and starts the frontend itself. Never start a browser, dev server or
 Playwright on the host for this.
@@ -59,6 +62,19 @@ const TOOLS = [
                 database,
                 fresh: {type: 'boolean', description: 'Build the slot again from nothing, for example after a dependency was released.'},
                 seed: {type: 'integer', description: 'The Faker seed a failed run printed. It repeats that run with the same data.'},
+                artifacts: {type: 'boolean', description: 'Keep what the run leaves behind: the test result, the files the tests wrote to $TESTKIT_ARTIFACTS and the commits it ran against. The artifacts tool shows them later.'},
+            },
+            required: ['path'],
+        },
+    },
+    {
+        name: 'artifacts',
+        description: 'Lists the kept runs of a checkout, newest first, or shows one run: its result, failed tests, commits and files.',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                path: location,
+                run: {type: 'string', description: 'The name of a run from the list, such as 20261201-090212-php8.4-mysql. Leave out to list the runs.'},
             },
             required: ['path'],
         },
@@ -149,10 +165,10 @@ function slotOptions({php, database, fresh}) {
 }
 
 const handlers = {
-    run_tests: ({path, file, filter, seed, ...rest}) => filter?.startsWith('tests/')
+    run_tests: ({path, file, filter, seed, artifacts, ...rest}) => filter?.startsWith('tests/')
         ? refuse(`"${filter}" is a file. Name it under file, and keep filter for a part of a test name.`)
         : testkit([
-            'test', path, ...slotOptions(rest), '--', '--colors=never',
+            'test', path, ...slotOptions(rest), ...(artifacts ? ['--artifacts'] : []), '--', '--colors=never',
             ...(file ? [file] : []),
             ...(filter ? ['--filter', filter] : []),
         ], seed === undefined ? {} : {FOUNDRY_FAKER_SEED: String(seed)}),
@@ -165,6 +181,7 @@ const handlers = {
     ]),
     release_slots: ({path}) => testkit(['release', path ?? '--all']),
     testkit_status: () => testkit(['status']),
+    artifacts: ({path, run}) => testkit(['artifacts', path, ...(run ? [run] : [])]),
 };
 
 const server = new Server({name: 'opendxp-testkit', version: '2.0.0'}, {capabilities: {tools: {}}, instructions: INSTRUCTIONS});

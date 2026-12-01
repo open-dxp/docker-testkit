@@ -8,8 +8,8 @@ use RuntimeException;
 
 final readonly class Arguments
 {
-    private const array FLAGS = ['--fresh', '--all', '--fail-if-busy', '--baseline', '--rehearse'];
-    private const array OPTIONS = ['--php', '--db', '--tag', '--run', '--frontend'];
+    private const array FLAGS = ['--fresh', '--all', '--fail-if-busy', '--baseline', '--rehearse', '--artifacts'];
+    private const array OPTIONS = ['--php', '--db', '--tag', '--run', '--frontend', '--commit'];
 
     /**
      * @param list<string>          $flags      such as fresh or all

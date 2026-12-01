@@ -16,6 +16,7 @@ spl_autoload_register(static function (string $class): void {
 });
 
 const APPLICATIONS_DIRECTORY = '/var/www/html/app';
+const ARTIFACTS_DIRECTORY = '/var/www/html/data/artifacts';
 
 /**
  * A test installs the class definitions of its fixtures for good. The analysis runs in a slot of its own, so it sees
@@ -45,17 +46,68 @@ function runInSlot(Configuration $configuration, Slots $slots, string $key, stri
 function runTests(Configuration $configuration, Slots $slots, string $key, Arguments $arguments): int
 {
     $pestArguments = $arguments->passedOn;
+    $artifacts = $arguments->has('artifacts') ? new Artifacts(ARTIFACTS_DIRECTORY, $configuration->artifactsKept) : null;
 
-    return runInSlot($configuration, $slots, $key, 'test', $arguments, static function (SlotApplication $application) use ($pestArguments): int {
+    return runInSlot($configuration, $slots, $key, 'test', $arguments, static function (SlotApplication $application) use ($configuration, $key, $arguments, $pestArguments, $artifacts): int {
         @mkdir($application->applicationDirectory() . '/var/report', 0777, true);
         $application->restoreInstalledDatabase();
+        $environment = $application->testEnvironment();
 
-        return ProcessRunner::run(
+        if ($artifacts !== null) {
+            $environment[Artifacts::VARIABLE] = Artifacts::prepareRunDirectory($application);
+        }
+
+        $startedAt = time();
+        $exitCode = ProcessRunner::run(
             $application->phpCommand('vendor/bin/pest', '--log-junit', 'var/report/pest.junit.xml', ...$pestArguments),
             $application->applicationDirectory(),
-            $application->testEnvironment(),
+            $environment,
         );
+
+        if ($artifacts !== null) {
+            $kept = $artifacts->keep($key, $application, [
+                'php' => $arguments->options['php'] ?? $configuration->defaultPhpVersion,
+                'database' => $arguments->options['db'] ?? $configuration->defaultDatabaseServer,
+                'pestArguments' => $pestArguments,
+                'commits' => [
+                    'checkout' => $arguments->options['commit'] ?? 'unknown',
+                    ...readLinkedCommits($configuration, $application),
+                ],
+            ], $exitCode, $startedAt);
+            echo "\nArtifacts kept as run " . basename($kept) . "\n";
+        }
+
+        return $exitCode;
     });
+}
+
+/**
+ * @return array<string, string>
+ */
+function readLinkedCommits(Configuration $configuration, SlotApplication $application): array
+{
+    $commits = [];
+
+    foreach (array_keys($configuration->composerSymlinks) as $package) {
+        if (!is_link($application->applicationDirectory() . '/vendor/' . $package)) {
+            continue;
+        }
+
+        $git = 'git -c safe.directory=* -C ' . escapeshellarg('/mnt/composer-symlinks/' . $package);
+        $commit = trim((string) shell_exec($git . ' rev-parse HEAD 2>/dev/null'));
+        $changed = trim((string) shell_exec($git . ' status --porcelain 2>/dev/null')) !== '';
+        $commits[$package] = $commit === '' ? 'unknown' : $commit . ($changed ? '+changes' : '');
+    }
+
+    return $commits;
+}
+
+function showArtifacts(Configuration $configuration, string $key, ?string $run): int
+{
+    $artifacts = new Artifacts(ARTIFACTS_DIRECTORY, $configuration->artifactsKept);
+    echo $run === null ? $artifacts->listRuns($key) : $artifacts->showRun($key, $run), "\n";
+
+    return 0;
 }
 
 /**
@@ -236,7 +288,10 @@ function printStatus(Configuration $configuration, Slots $slots): int
     printf("databases  %s (default %s)\n", implode(', ', array_keys($configuration->databaseServers)), $configuration->defaultDatabaseServer);
     printf("services   %s\n", $configuration->services === [] ? 'none' : implode(', ', $configuration->services));
     printf("memory     %s\n", $configuration->memory);
-    printf("cpus       %s\n\n", $configuration->cpus);
+    printf("cpus       %s\n", $configuration->cpus);
+
+    $kept = (new Artifacts(ARTIFACTS_DIRECTORY, $configuration->artifactsKept))->measure();
+    printf("artifacts  %d runs, %.1f MB, the last %d of each checkout\n\n", $kept['runs'], $kept['bytes'] / 1048576, $configuration->artifactsKept);
 
     $occupiedSlots = $slots->occupiedSlots();
 
@@ -324,7 +379,8 @@ try {
         'status' => printStatus($configuration, $slots),
         'release' => releaseSlots($slots, $arguments),
         'abort' => abortRun($key ?? throw new RuntimeException('Name a run.')),
-        default => throw new RuntimeException('Commands: test, analyse, serve, e2e, record, status, release.'),
+        'artifacts' => showArtifacts($configuration, $key ?? throw new RuntimeException('Name a target.'), $arguments->positional[1] ?? null),
+        default => throw new RuntimeException('Commands: test, analyse, serve, e2e, record, status, release, artifacts.'),
     });
 } catch (Throwable $exception) {
     fwrite(STDERR, $exception->getMessage() . "\n");

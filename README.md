@@ -54,13 +54,14 @@ foundation in the version the package requires.
 ## Commands
 
 ```
-testkit test    [path] [--php 8.3] [--db mariadb] [--fresh] [pest options and test paths]
+testkit test    [path] [--php 8.3] [--db mariadb] [--fresh] [--artifacts] [pest options and test paths]
 testkit analyse [path] [lint|phpstan|deptrac|phparkitect] [--baseline] [--php 8.3] [--db mariadb]
 testkit serve   [path] [--php 8.3] [--db mariadb] [--fresh]
 testkit e2e     [path] [--frontend path] [--php 8.3] [--db mariadb] [--fresh] [playwright options]
 testkit record  [path] <directory> [--output dir] [--rehearse] [--fresh]
 testkit status
 testkit release [path | --all]
+testkit artifacts [path] [run]
 ```
 
 Everything the testkit does not know goes to Pest as it stands:
@@ -85,6 +86,33 @@ The testkit hands `FOUNDRY_FAKER_SEED` from your shell to the run:
 ```bash
 FOUNDRY_FAKER_SEED=819793 testkit test --filter=Headline
 ```
+
+## Artifacts
+
+A run keeps nothing by default. With `--artifacts`, the testkit keeps what the run leaves behind,
+like the artifacts of a CI run:
+
+- the result of Pest as JUnit XML
+- the files the tests wrote to the directory in `$TESTKIT_ARTIFACTS`
+- when the run happened, its PHP version and database, and the commit of the checkout and of every
+  linked package, marked `+changes` where a checkout had uncommitted changes
+
+```bash
+testkit test --artifacts tests/Feature/Checkout
+testkit artifacts
+testkit artifacts 20261201-100847-php8.4-mysql
+```
+
+`testkit artifacts` lists the kept runs of a checkout, newest first. Name a run to see its result,
+its failed tests, its commits and its files. The files lie below `data/artifacts/` in the testkit,
+which git ignores and which outlives every slot.
+
+A test that wants to keep a file of its own, such as a report, writes it to `$TESTKIT_ARTIFACTS`.
+The directory is empty at the start of every run. Without `--artifacts` the variable is not set,
+so such a test needs a place to write to instead.
+
+The testkit keeps the newest 50 runs of each checkout and removes older ones as it keeps a new one.
+`testkit status` shows how many runs are kept and how much space they take.
 
 ## In a browser
 
@@ -171,6 +199,7 @@ which is not versioned. Maps are merged key by key, lists are replaced. A change
 | `environment`       | Values for the variables the tests of a package declare, such as an API key.      |
 | `memory`            | The memory limit of the testkit container. All slots share it. The default is 4g. |
 | `cpus`              | The cores the testkit container may use. All slots share them. The default is 4.  |
+| `artifacts`         | `kept`: how many runs of each checkout are kept. The default is 50.               |
 
 ### Working on a dependency
 
@@ -261,8 +290,9 @@ testkit release --all
 ## Agents
 
 `mcp-server/` is an MCP server for Claude Code and any other client that speaks MCP. Its tools are
-`run_tests`, `run_analysis`, `serve_slot`, `run_e2e`, `release_slots` and `testkit_status`. Each
-takes the path of a checkout.
+`run_tests`, `run_analysis`, `serve_slot`, `run_e2e`, `release_slots`, `testkit_status` and
+`artifacts`. Each takes the path of a checkout. `run_tests` keeps the artifacts of a run with
+`artifacts: true`.
 
 ```bash
 claude mcp add --scope user opendxp-testkit -- node /path/to/docker-testkit/mcp-server/index.js

@@ -4,13 +4,14 @@ set -euo pipefail
 
 usage() {
     cat >&2 <<'EOF'
-testkit test    [path] [--php 8.3] [--db mariadb] [--fresh] [pest options and test paths]
+testkit test    [path] [--php 8.3] [--db mariadb] [--fresh] [--artifacts] [pest options and test paths]
 testkit analyse [path] [lint|phpstan|deptrac|phparkitect] [--baseline] [--php 8.3] [--db mariadb]
 testkit serve   [path] [--db mariadb] [--fresh]
 testkit e2e     [path] [--frontend path] [--db mariadb] [--fresh] [playwright options]
 testkit record  [path] <directory> [--output dir] [--rehearse] [--fresh]
 testkit status
 testkit release [path | --all]
+testkit artifacts [path] [run]
 
 Without a path, the target is the current directory.
 EOF
@@ -141,9 +142,19 @@ case $command in
         run_id=$$-$RANDOM
         trap 'in_container abort "$run_id" > /dev/null 2>&1; exit 130' INT TERM
 
+        commit=()
+        if [ "$command" = test ] && [[ " $* " == *" --artifacts "* ]]; then
+            commit=(--commit "$(git -C "$target" rev-parse HEAD 2> /dev/null || echo unknown)")
+            [ -n "$(git -C "$target" status --porcelain 2> /dev/null)" ] && commit[1]+=+changes
+        fi
+
         written_after=$(mktemp)
         exit_code=0
-        in_container "$command" "$key" --tag "$tag" --run "$run_id" "$@" || exit_code=$?
+        in_container "$command" "$key" --tag "$tag" --run "$run_id" ${commit[@]+"${commit[@]}"} "$@" || exit_code=$?
+
+        if [ ${#commit[@]} -gt 0 ]; then
+            echo "Artifacts are kept below $testkit/data/artifacts/$key"
+        fi
 
         # Copy frontend test results into the checkout, which git-ignores them.
         if [ "$command" = e2e ]; then
@@ -181,6 +192,17 @@ case $command in
         ;;
     status)
         in_container status
+        ;;
+    artifacts)
+        target=$PWD
+        if [ $# -gt 0 ] && [ -d "$1" ]; then
+            target=$1
+            shift
+        fi
+        key=$(key_of "$(repository_of "$target")")
+        echo "Artifacts below $testkit/data/artifacts/$key"
+        echo
+        in_container artifacts "$key" "$@"
         ;;
     *)
         usage
