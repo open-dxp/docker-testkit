@@ -20,7 +20,12 @@ const ARTIFACTS_DIRECTORY = '/var/www/html/data/artifacts';
 
 function createArtifacts(Configuration $configuration): Artifacts
 {
-    return new Artifacts(new LocalArtifactStore(ARTIFACTS_DIRECTORY), $configuration->artifactsKept);
+    $store = match ($configuration->artifactsStore) {
+        'local' => new LocalArtifactStore(ARTIFACTS_DIRECTORY),
+        default => throw new RuntimeException(sprintf('There is no artifact store called %s. testkit.yaml offers local.', $configuration->artifactsStore)),
+    };
+
+    return new Artifacts($store, $configuration->artifactsKept);
 }
 
 /**

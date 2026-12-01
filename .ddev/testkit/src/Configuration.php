@@ -28,6 +28,7 @@ final readonly class Configuration
         public float $cpus,
         public array $environment,
         public int $artifactsKept,
+        public string $artifactsStore,
     ) {
     }
 
@@ -52,6 +53,7 @@ final readonly class Configuration
             (float) $merged['cpus'],
             array_map('strval', array_filter($merged['environment'] ?? [], static fn (mixed $value): bool => $value !== null)),
             (int) ($merged['artifacts']['kept'] ?? 3),
+            (string) ($merged['artifacts']['store'] ?? 'local'),
         );
 
         $configuration->assertPhpVersion($configuration->defaultPhpVersion);

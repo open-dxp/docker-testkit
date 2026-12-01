@@ -35,7 +35,8 @@ memory: 4g
 # The cores the web container may use. All slots share them. PHPStan starts one worker per core.
 cpus: 4
 
-# What a test run with --artifacts leaves behind is kept in data/artifacts. Only the newest runs of each command stay:
-# the same Pest arguments on the same php version and database.
+# What a test run with --artifacts leaves behind. Only the newest runs of each command stay: the same Pest arguments on
+# the same php version and database. The store keeps them: local keeps them in data/artifacts.
 artifacts:
     kept: 3
+    store: local
