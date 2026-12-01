@@ -51,7 +51,7 @@ final readonly class Configuration
             (string) $merged['memory'],
             (float) $merged['cpus'],
             array_map('strval', array_filter($merged['environment'] ?? [], static fn (mixed $value): bool => $value !== null)),
-            (int) ($merged['artifacts']['kept'] ?? 50),
+            (int) ($merged['artifacts']['kept'] ?? 3),
         );
 
         $configuration->assertPhpVersion($configuration->defaultPhpVersion);

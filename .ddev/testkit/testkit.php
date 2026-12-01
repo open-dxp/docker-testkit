@@ -18,6 +18,11 @@ spl_autoload_register(static function (string $class): void {
 const APPLICATIONS_DIRECTORY = '/var/www/html/app';
 const ARTIFACTS_DIRECTORY = '/var/www/html/data/artifacts';
 
+function createArtifacts(Configuration $configuration): Artifacts
+{
+    return new Artifacts(new LocalArtifactStore(ARTIFACTS_DIRECTORY), $configuration->artifactsKept);
+}
+
 /**
  * A test installs the class definitions of its fixtures for good. The analysis runs in a slot of its own, so it sees
  * only what the installation built, as in CI.
@@ -46,14 +51,17 @@ function runInSlot(Configuration $configuration, Slots $slots, string $key, stri
 function runTests(Configuration $configuration, Slots $slots, string $key, Arguments $arguments): int
 {
     $pestArguments = $arguments->passedOn;
-    $artifacts = $arguments->has('artifacts') ? new Artifacts(ARTIFACTS_DIRECTORY, $configuration->artifactsKept) : null;
+    $artifacts = createArtifacts($configuration);
+    $keepsArtifacts = $arguments->has('artifacts');
 
-    return runInSlot($configuration, $slots, $key, 'test', $arguments, static function (SlotApplication $application) use ($configuration, $key, $arguments, $pestArguments, $artifacts): int {
+    return runInSlot($configuration, $slots, $key, 'test', $arguments, static function (SlotApplication $application) use ($configuration, $key, $arguments, $pestArguments, $artifacts, $keepsArtifacts): int {
         @mkdir($application->applicationDirectory() . '/var/report', 0777, true);
         $application->restoreInstalledDatabase();
         $environment = $application->testEnvironment();
 
-        if ($artifacts !== null) {
+        $environment[Artifacts::PREVIOUS_VARIABLE] = $artifacts->providePreviousRuns($key);
+
+        if ($keepsArtifacts) {
             $environment[Artifacts::VARIABLE] = Artifacts::prepareRunDirectory($application);
         }
 
@@ -64,7 +72,7 @@ function runTests(Configuration $configuration, Slots $slots, string $key, Argum
             $environment,
         );
 
-        if ($artifacts !== null) {
+        if ($keepsArtifacts) {
             $kept = $artifacts->keep($key, $application, [
                 'php' => $arguments->options['php'] ?? $configuration->defaultPhpVersion,
                 'database' => $arguments->options['db'] ?? $configuration->defaultDatabaseServer,
@@ -74,7 +82,7 @@ function runTests(Configuration $configuration, Slots $slots, string $key, Argum
                     ...readLinkedCommits($configuration, $application),
                 ],
             ], $exitCode, $startedAt);
-            echo "\nArtifacts kept as run " . basename($kept) . "\n";
+            echo "\nArtifacts kept as run {$kept}\n";
         }
 
         return $exitCode;
@@ -104,7 +112,7 @@ function readLinkedCommits(Configuration $configuration, SlotApplication $applic
 
 function showArtifacts(Configuration $configuration, string $key, ?string $run): int
 {
-    $artifacts = new Artifacts(ARTIFACTS_DIRECTORY, $configuration->artifactsKept);
+    $artifacts = createArtifacts($configuration);
     echo $run === null ? $artifacts->listRuns($key) : $artifacts->showRun($key, $run), "\n";
 
     return 0;
@@ -290,8 +298,8 @@ function printStatus(Configuration $configuration, Slots $slots): int
     printf("memory     %s\n", $configuration->memory);
     printf("cpus       %s\n", $configuration->cpus);
 
-    $kept = (new Artifacts(ARTIFACTS_DIRECTORY, $configuration->artifactsKept))->measure();
-    printf("artifacts  %d runs, %.1f MB, the last %d of each checkout\n\n", $kept['runs'], $kept['bytes'] / 1048576, $configuration->artifactsKept);
+    $kept = createArtifacts($configuration)->measure();
+    printf("artifacts  %d runs, %.1f MB, the last %d of each command\n\n", $kept['runs'], $kept['bytes'] / 1048576, $configuration->artifactsKept);
 
     $occupiedSlots = $slots->occupiedSlots();
 

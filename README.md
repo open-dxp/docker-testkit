@@ -111,8 +111,12 @@ A test that wants to keep a file of its own, such as a report, writes it to `$TE
 The directory is empty at the start of every run. Without `--artifacts` the variable is not set,
 so such a test needs a place to write to instead.
 
-The testkit keeps the newest 50 runs of each checkout and removes older ones as it keeps a new one.
-`testkit status` shows how many runs are kept and how much space they take.
+`$TESTKIT_PREVIOUS_ARTIFACTS` is set in every test run. It is the directory of the runs kept for the
+checkout, one directory per run, so a test can compare with a file an earlier run kept.
+
+The testkit keeps the newest 3 runs of each command, the same Pest arguments on the same PHP version
+and database, and removes older ones as it keeps a new one. A run of another command never pushes one
+out. `testkit status` shows how many runs are kept and how much space they take.
 
 ## In a browser
 
@@ -199,7 +203,7 @@ which is not versioned. Maps are merged key by key, lists are replaced. A change
 | `environment`       | Values for the variables the tests of a package declare, such as an API key.      |
 | `memory`            | The memory limit of the testkit container. All slots share it. The default is 4g. |
 | `cpus`              | The cores the testkit container may use. All slots share them. The default is 4.  |
-| `artifacts`         | `kept`: how many runs of each checkout are kept. The default is 50.               |
+| `artifacts`         | `kept`: how many runs of each command are kept. The default is 3.                 |
 
 ### Working on a dependency
 
