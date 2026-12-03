@@ -194,7 +194,7 @@ final readonly class SlotApplication
         $pid = (int) @file_get_contents($pool . '.pid');
 
         if ($pid === 0 || !posix_kill($pid, 0)) {
-            @mkdir(dirname($pool), 0777, true);
+            @mkdir(dirname($pool), recursive: true);
             file_put_contents($pool . '.conf', sprintf(
                 "[global]\npid = %1\$s.pid\nerror_log = /proc/self/fd/2\n\n[slots]\nlisten = %1\$s.sock\nlisten.mode = 0666\n"
                 . "pm = ondemand\npm.max_children = 8\nclear_env = no\n",
@@ -339,17 +339,28 @@ final readonly class SlotApplication
         printf("Building slot %d for %s with PHP %s and %s\n", $this->slot->number, $this->target->package, $this->phpVersion, $this->databaseServer);
 
         ProcessRunner::mustRun('Emptying the slot', ['rm', '-rf', $this->slot->path], '/');
-        mkdir($this->slot->path . '/.tmp', 0777, true);
+        mkdir($this->slot->path . '/.tmp', recursive: true);
         $this->recreateDatabase();
 
         $this->target->isProject ? $this->buildProject() : $this->buildBundle();
 
         ProcessRunner::mustRun('Installing OpenDXP', $this->phpCommand('vendor/bin/opendxp-test', 'install'), $this->applicationDirectory(), $this->runEnvironment());
 
+        $this->saveInstalledDatabase();
+    }
+
+    private function saveInstalledDatabase(): void
+    {
+        $dumpFile = $this->slot->path . self::INSTALLATION_DUMP;
+
         ProcessRunner::mustRun('Saving the installed database', [
             'mysqldump', '--no-defaults', '--host=' . $this->databaseServer, '--user=root', '--password=root',
-            '--routines', '--result-file=' . $this->slot->path . self::INSTALLATION_DUMP, $this->slot->databaseName,
+            '--routines', '--result-file=' . $dumpFile, $this->slot->databaseName,
         ], '/');
+
+        // mariadb-dump sets NOTE_VERBOSITY for every MariaDB from 10.6.16. MariaDB 10.7 to 10.10 do not know it.
+        $lines = array_filter(file($dumpFile), static fn (string $line) => !str_contains($line, 'NOTE_VERBOSITY'));
+        file_put_contents($dumpFile, $lines);
     }
 
     /**
