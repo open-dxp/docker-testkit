@@ -353,8 +353,10 @@ final readonly class SlotApplication
     {
         $dumpFile = $this->slot->path . self::INSTALLATION_DUMP;
 
+        $dumpTool = $this->databaseServer === 'mariadb' ? 'mariadb-dump' : '/opt/mysql/bin/mysqldump';
+
         ProcessRunner::mustRun('Saving the installed database', [
-            'mysqldump', '--no-defaults', '--host=' . $this->databaseServer, '--user=root', '--password=root',
+            $dumpTool, '--no-defaults', '--host=' . $this->databaseServer, '--user=root', '--password=root',
             '--routines', '--result-file=' . $dumpFile, $this->slot->databaseName,
         ], '/');
 
