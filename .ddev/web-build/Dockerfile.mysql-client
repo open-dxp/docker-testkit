@@ -1,0 +1,12 @@
+# The MariaDB client of the image writes the values of generated columns into a dump, and MySQL refuses them.
+# MySQL's own mysqldump leaves them out. It lives beside the MariaDB client, and that one still dumps MariaDB.
+# The client is linked against the libraries of the ddev image. ddev's own installer names the matching release.
+ARG MYSQL_VERSION
+
+RUN if [ -n "${MYSQL_VERSION}" ]; then \
+        release=$(sed -n 's/^TARBALL_VERSION=//p' /usr/local/bin/mysql-client-install.sh) \
+        && tarball="mysql-${MYSQL_VERSION}-$(dpkg --print-architecture).tar.gz" \
+        && mkdir -p /opt/mysql/bin \
+        && curl -fsSL "https://github.com/ddev/mysql-client-build/releases/download/${release}/${tarball}" \
+        | tar -xz -C /opt/mysql/bin mysqldump; \
+    fi

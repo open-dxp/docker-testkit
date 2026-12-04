@@ -69,6 +69,10 @@ function webComposeFile(Configuration $configuration): string
         'oom_score_adj' => 1000,
     ];
 
+    if (isset($configuration->databaseServers['mysql'])) {
+        $web['build']['args']['MYSQL_VERSION'] = $configuration->databaseServers['mysql'];
+    }
+
     foreach ($configuration->composerSymlinks as $package => $hostPath) {
         $web['volumes'][] = [
             'type'      => 'bind',
