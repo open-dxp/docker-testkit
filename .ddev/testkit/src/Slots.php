@@ -12,7 +12,9 @@ final readonly class Slots
         private string $applicationsDirectory,
         private int $count,
     ) {
-        @mkdir($this->applicationsDirectory . '/.locks', 0777, true);
+        if (!is_dir($this->applicationsDirectory . '/.locks')) {
+            mkdir($this->applicationsDirectory . '/.locks', recursive: true);
+        }
     }
 
     /**

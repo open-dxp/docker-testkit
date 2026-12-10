@@ -60,8 +60,13 @@ function runTests(Configuration $configuration, Slots $slots, string $key, Argum
     $keepsArtifacts = $arguments->has('artifacts');
 
     return runInSlot($configuration, $slots, $key, 'test', $arguments, static function (SlotApplication $application) use ($configuration, $key, $arguments, $pestArguments, $artifacts, $keepsArtifacts): int {
-        @mkdir($application->applicationDirectory() . '/var/report', 0777, true);
-        $application->restoreInstalledDatabase();
+        $report = $application->applicationDirectory() . '/var/report';
+
+        if (!is_dir($report)) {
+            mkdir($report, recursive: true);
+        }
+
+        $application->restoreInstallation();
         $environment = $application->testEnvironment();
 
         $environment[Artifacts::PREVIOUS_VARIABLE] = $artifacts->providePreviousRuns($key);
@@ -124,11 +129,11 @@ function showArtifacts(Configuration $configuration, string $key, ?string $run):
 }
 
 /**
- * Resets the slot database, loads the test stories and serves the slot.
+ * Resets the slot to the installation, loads the test stories and serves the slot.
  */
 function serveApplication(SlotApplication $application): string
 {
-    $application->restoreInstalledDatabase();
+    $application->restoreInstallation();
     $application->loadStories();
 
     return $application->serve();

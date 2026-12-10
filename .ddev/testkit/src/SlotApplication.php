@@ -16,6 +16,7 @@ final readonly class SlotApplication
     private const string COMPOSER = '/usr/local/bin/composer';
     private const string INSTALLATION_DUMP = '/.installation.sql';
     private const string INSTALLATION_CHECKSUM = '/.installation.checksum';
+    private const string INSTALLATION_CLASSES = '/.installation-classes';
 
     // Hosts per slot below the *.testkit wildcard in .ddev/config.yaml: the app, an "-api" alias for apps that serve
     // their API on a separate host, and a frontend with its own port.
@@ -194,7 +195,10 @@ final readonly class SlotApplication
         $pid = (int) @file_get_contents($pool . '.pid');
 
         if ($pid === 0 || !posix_kill($pid, 0)) {
-            @mkdir(dirname($pool), recursive: true);
+            if (!is_dir(dirname($pool))) {
+                mkdir(dirname($pool), recursive: true);
+            }
+
             file_put_contents($pool . '.conf', sprintf(
                 "[global]\npid = %1\$s.pid\nerror_log = /proc/self/fd/2\n\n[slots]\nlisten = %1\$s.sock\nlisten.mode = 0666\n"
                 . "pm = ondemand\npm.max_children = 8\nclear_env = no\n",
@@ -324,7 +328,7 @@ final readonly class SlotApplication
         $fingerprintFile = $this->slot->path . '/.fingerprint';
         $isOutdated = !is_file($fingerprintFile) || file_get_contents($fingerprintFile) !== $fingerprint;
 
-        if ($fresh || $tookOverSlot || $isOutdated || !is_file($this->slot->path . self::INSTALLATION_DUMP)) {
+        if ($fresh || $tookOverSlot || $isOutdated || !is_file($this->slot->path . self::INSTALLATION_DUMP) || !is_dir($this->slot->path . self::INSTALLATION_CLASSES)) {
             $this->build();
             file_put_contents($fingerprintFile, $fingerprint);
 
@@ -346,10 +350,10 @@ final readonly class SlotApplication
 
         ProcessRunner::mustRun('Installing OpenDXP', $this->phpCommand('vendor/bin/opendxp-test', 'install'), $this->applicationDirectory(), $this->runEnvironment());
 
-        $this->saveInstalledDatabase();
+        $this->saveInstallation();
     }
 
-    private function saveInstalledDatabase(): void
+    private function saveInstallation(): void
     {
         $dumpFile = $this->slot->path . self::INSTALLATION_DUMP;
 
@@ -363,13 +367,30 @@ final readonly class SlotApplication
         // mariadb-dump sets NOTE_VERBOSITY for every MariaDB from 10.6.16. MariaDB 10.7 to 10.10 do not know it.
         $lines = array_filter(file($dumpFile), static fn (string $line) => !str_contains($line, 'NOTE_VERBOSITY'));
         file_put_contents($dumpFile, $lines);
+
+        ProcessRunner::mustRun('Saving the installed classes', [
+            'rsync', '-a', '--delete', $this->classesDirectory() . '/', $this->slot->path . self::INSTALLATION_CLASSES . '/',
+        ], '/');
     }
 
     /**
-     * Every test run starts from the database as the installation left it, as in CI.
+     * A test setup that changes a class writes its definition to var/classes and its tables to the database. Both go
+     * back to the installation together, or the definition describes columns the tables do not have.
      */
-    public function restoreInstalledDatabase(): void
+    private function classesDirectory(): string
     {
+        return $this->applicationDirectory() . '/var/classes';
+    }
+
+    /**
+     * Every test run starts from the database and the classes as the installation left them, as in CI.
+     */
+    public function restoreInstallation(): void
+    {
+        ProcessRunner::mustRun('Restoring the installed classes', [
+            'rsync', '-a', '--delete', $this->slot->path . self::INSTALLATION_CLASSES . '/', $this->classesDirectory() . '/',
+        ], '/');
+
         // A run rolls its tests back, so the database is mostly as installed, and checking it costs far less than a restore.
         if ($this->readChecksum() === @file_get_contents($this->slot->path . self::INSTALLATION_CHECKSUM)) {
             return;
@@ -483,6 +504,7 @@ final readonly class SlotApplication
             '--filter=P /.fingerprint',
             '--filter=P ' . self::INSTALLATION_DUMP,
             '--filter=P ' . self::INSTALLATION_CHECKSUM,
+            '--filter=P ' . self::INSTALLATION_CLASSES . '/***',
             '--filter=P /.tmp/***',
             $this->target->sourceDirectory . '/', $this->slot->path . '/',
         ], '/');
