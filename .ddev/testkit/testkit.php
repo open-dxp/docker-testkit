@@ -60,7 +60,12 @@ function runTests(Configuration $configuration, Slots $slots, string $key, Argum
     $keepsArtifacts = $arguments->has('artifacts');
 
     return runInSlot($configuration, $slots, $key, 'test', $arguments, static function (SlotApplication $application) use ($configuration, $key, $arguments, $pestArguments, $artifacts, $keepsArtifacts): int {
-        @mkdir($application->applicationDirectory() . '/var/report', 0777, true);
+        $report = $application->applicationDirectory() . '/var/report';
+
+        if (!is_dir($report)) {
+            mkdir($report, recursive: true);
+        }
+
         $application->restoreInstallation();
         $environment = $application->testEnvironment();
 

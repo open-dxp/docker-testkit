@@ -20,7 +20,7 @@ final readonly class LocalArtifactStore implements ArtifactStore
         $target = $this->provideRuns($checkout) . '/' . $run;
 
         if (!is_dir($target)) {
-            mkdir($target, 0755, true);
+            mkdir($target, recursive: true);
         }
 
         ProcessRunner::mustRun('Keeping the artifacts', ['rsync', '-a', $directory . '/', $target . '/'], '/');

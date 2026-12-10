@@ -195,7 +195,10 @@ final readonly class SlotApplication
         $pid = (int) @file_get_contents($pool . '.pid');
 
         if ($pid === 0 || !posix_kill($pid, 0)) {
-            @mkdir(dirname($pool), recursive: true);
+            if (!is_dir(dirname($pool))) {
+                mkdir(dirname($pool), recursive: true);
+            }
+
             file_put_contents($pool . '.conf', sprintf(
                 "[global]\npid = %1\$s.pid\nerror_log = /proc/self/fd/2\n\n[slots]\nlisten = %1\$s.sock\nlisten.mode = 0666\n"
                 . "pm = ondemand\npm.max_children = 8\nclear_env = no\n",
